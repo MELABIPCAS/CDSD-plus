@@ -52,6 +52,7 @@ from espnet2.torch_utils.pytorch_version import pytorch_cudnn_version
 from espnet2.torch_utils.set_all_random_seed import set_all_random_seed
 from espnet2.train.abs_espnet_model import AbsESPnetModel
 from espnet2.train.class_choices import ClassChoices
+from espnet2.train.collate_fn import collate_with_skipped_items
 from espnet2.train.dataset import (
     DATA_TYPES,
     AbsDataset,
@@ -1777,6 +1778,7 @@ class AbsTask(ABC):
         args: argparse.Namespace,
         iter_options: IteratorOptions,
         keys_to_load: Optional[Set[Union[int, str]]] = None,
+        skip_missing_data: bool = False,
     ) -> AbsDataset:
         if args.multi_task_dataset:
             dataset_class = ESPnetMultiTaskDataset
@@ -1791,6 +1793,7 @@ class AbsTask(ABC):
             max_cache_fd=iter_options.max_cache_fd,
             allow_multi_rates=iter_options.allow_multi_rates,
             keys_to_load=keys_to_load,
+            skip_missing_data=skip_missing_data,
         )
         cls.check_task_requirements(
             dataset, args.allow_variable_data_keys, train=iter_options.train
@@ -1851,12 +1854,20 @@ class AbsTask(ABC):
                     )
             batches = [batch[rank::world_size] for batch in batches]
 
+        skip_missing_data = mode == "train" and getattr(args, "skip_missing_data", False)
+        collate_fn = iter_options.collate_fn
+        if skip_missing_data:
+            collate_fn = functools.partial(
+                collate_with_skipped_items, collate_fn=collate_fn
+            )
+
         # Build dataset after sharding to reduce memory usage
         # This is very helpful for large-scale training
         dataset = cls.build_dataset(
             args,
             iter_options,
             set(itertools.chain(*batches)),
+            skip_missing_data=skip_missing_data,
         )
         logging.info(f"[{mode}] dataset:\n{dataset}")
 
@@ -1868,7 +1879,7 @@ class AbsTask(ABC):
             shuffle=iter_options.train,
             shuffle_within_batch=args.shuffle_within_batch,
             num_workers=args.num_workers,
-            collate_fn=iter_options.collate_fn,
+            collate_fn=collate_fn,
             pin_memory=args.ngpu > 0,
         )
 
