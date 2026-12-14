@@ -578,26 +578,38 @@ class Trainer:
 
         model.train()
         all_steps_are_invalid = True
-        # [For distributed] Because iteration counts are not always equals between
-        # processes, send stop-flag to the other processes if iterator is finished
-        iterator_stop = torch.tensor(0).to("cuda" if ngpu > 0 else "cpu")
-
+        # In DDP, all ranks must skip an empty batch or stop together.
+        if distributed:
+            batch_status = torch.zeros(
+                (), dtype=torch.int, device="cuda" if ngpu else "cpu"
+            )
+        batches = iter(iterator)
+        iiter = 0
         start_time = time.perf_counter()
-        for iiter, (utt_id, batch) in enumerate(
-            reporter.measure_iter_time(iterator, "iter_time"), 1
-        ):
-            assert isinstance(batch, dict), type(batch)
-
+        while True:
+            load_start = time.perf_counter()
+            item = next(batches, None)
+            load_time = time.perf_counter() - load_start
+            status = 2 if item is None else int(not item[0])
             if distributed:
-                torch.distributed.all_reduce(iterator_stop, ReduceOp.SUM)
-                if iterator_stop > 0:
-                    break
+                batch_status.fill_(status)
+                torch.distributed.all_reduce(batch_status, ReduceOp.MAX)
+                status = batch_status.item()
+            if status == 2:
+                break
+            if status == 1:
+                continue
 
+            iiter += 1
+            reporter.register({"iter_time": load_time})
+            utt_id, batch = item
+            assert isinstance(batch, dict), type(batch)
             batch["utt_id"] = utt_id
 
             batch = to_device(batch, "cuda" if ngpu > 0 else "cpu")
             if no_forward_run:
                 all_steps_are_invalid = False
+                reporter.next()
                 continue
 
             if (
@@ -814,10 +826,6 @@ class Trainer:
                 if use_wandb:
                     reporter.wandb_log()
 
-        else:
-            if distributed:
-                iterator_stop.fill_(1)
-                torch.distributed.all_reduce(iterator_stop, ReduceOp.SUM)
         return all_steps_are_invalid
 
     @classmethod
