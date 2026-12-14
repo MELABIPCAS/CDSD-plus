@@ -12,6 +12,13 @@ from espnet2.train.preprocessor import detect_non_silence
 from espnet.nets.pytorch_backend.nets_utils import pad_list
 
 
+def collate_with_skipped_items(data, collate_fn):
+    valid_items = [item for item in data if item is not None]
+    if not valid_items:
+        return [], {}
+    return collate_fn(valid_items)
+
+
 class CommonCollateFn:
     """Functor class of common_collate_fn()"""
 
