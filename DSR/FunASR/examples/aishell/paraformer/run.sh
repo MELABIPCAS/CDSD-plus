@@ -4,7 +4,7 @@
 CUDA_VISIBLE_DEVICES="6,7,8,9"
 
 # general configuration
-feats_dir="/home/zhaoxr/FunASR/data/cdsd_CP_seed44" #feature output dictionary
+feats_dir="" #feature output dictionary
 exp_dir=`pwd`
 lang=zh
 token_type=char
