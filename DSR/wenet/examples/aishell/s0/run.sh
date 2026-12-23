@@ -27,7 +27,7 @@ job_id=2023
 
 # The aishell dataset location, please change this to your own path
 # make sure of using absolute path. DO-NOT-USE relatvie path!
-data=/home/zhaoxr/snap/N004
+data=                              #location
 data_url=www.openslr.org/resources/33
 
 nj=16
